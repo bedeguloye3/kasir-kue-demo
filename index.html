@@ -6,9 +6,12 @@
 <title>Kasir Kue — Demo</title>
 <link rel="icon" type="image/png" href="logo-kasir-kue.png">
 <link rel="apple-touch-icon" href="logo-kasir-kue.png">
+<link rel="manifest" href="manifest.json">
 <style>
   html, body { margin: 0; padding: 0; height: 100%; background: #FFF8EC; }
   iframe { border: 0; width: 100%; height: 100vh; height: 100dvh; display: block; }
+  #btn-pasang-melayang{position:fixed;right:16px;bottom:16px;z-index:999;display:none;align-items:center;gap:8px;min-height:44px;border:0;border-radius:999px;padding:13px 18px;background:#F97316;color:#fff;font-weight:700;font-size:15px;font-family:inherit;cursor:pointer;box-shadow:0 6px 18px rgba(249,115,22,.35)}
+  #btn-pasang-melayang svg{flex:none}
 </style>
 </head>
 <body>
@@ -18,5 +21,74 @@
      Aplikasi toko kue beneran TIDAK ada di sini. -->
 <iframe src="https://script.google.com/macros/s/AKfycbx1IK9NjV0AdgYYMkWozQTOsliCydgSPB2HQAgOwooPVHEAC3Dx0c0nKtz3gW8Lf61Y/exec"
         allow="camera; microphone" allowfullscreen></iframe>
+<button type="button" id="btn-pasang-melayang" style="display:none" aria-label="Pasang aplikasi"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m6 11 6 6 6-6"/><path d="M4 21h16"/></svg>Pasang aplikasi</button>
+<script>
+/* Tombol install melayang (kue-20, port v78 Sembako): prompt() butuh transient user activation
+   di dokumen top-level — tap di tombol kartu login (di dalam iframe)
+   ditolak Chrome dengan NotAllowedError (v77, terukur 2,191 ms lalu
+   fallback manual). Tombol ini ada di dokumen top-level, jadi tap-nya
+   adalah gesture top-level dan prompt() diizinkan. Tombol hanya tampil
+   bila prompt tersedia dan aplikasi belum terpasang; di iPhone/Safari
+   (tidak ada beforeinstallprompt) tombol tidak pernah tampil — pasang
+   lewat langkah manual di aplikasi. Tanpa service worker: Chrome sudah
+   tidak mewajibkannya (Chrome 108 mobile / 112 desktop); cukup manifest
+   + ikon 192/512px. Pesan di sini tidak membawa data sensitif — hanya
+   status install. */
+var promptPasang = null;
+var bingkai = document.querySelector('iframe');
+var tombolPasang = document.getElementById('btn-pasang-melayang');
+function kirimKeAplikasi_(pesan) {
+  if (bingkai && bingkai.contentWindow) bingkai.contentWindow.postMessage(pesan, '*');
+}
+function sudahTerpasangWrapper_() {
+  return window.matchMedia('(display-mode: standalone)').matches ||
+    !!window.navigator.standalone;
+}
+function perbaruiTombolPasang_() {
+  if (!tombolPasang) return;
+  tombolPasang.style.display = (promptPasang && !sudahTerpasangWrapper_()) ? 'flex' : 'none';
+}
+function laporkanModePasang_() {
+  var mandiri = window.matchMedia('(display-mode: standalone)').matches ||
+    !!window.navigator.standalone;
+  kirimKeAplikasi_({type: 'kasir-display-mode', standalone: mandiri});
+}
+window.addEventListener('beforeinstallprompt', function (e) {
+  e.preventDefault();
+  promptPasang = e;
+  perbaruiTombolPasang_();
+});
+window.addEventListener('appinstalled', function () {
+  promptPasang = null;
+  perbaruiTombolPasang_();
+  laporkanModePasang_();
+});
+window.addEventListener('load', laporkanModePasang_);
+window.addEventListener('load', perbaruiTombolPasang_);
+if (bingkai) bingkai.addEventListener('load', laporkanModePasang_);
+if (tombolPasang) tombolPasang.addEventListener('click', function () {
+  if (!promptPasang) {
+    kirimKeAplikasi_({type: 'kasir-tampilkan-manual'});
+    return;
+  }
+  var p = promptPasang; promptPasang = null;
+  perbaruiTombolPasang_();
+  try {
+    p.prompt();
+  } catch (e) {
+    /* Tanpa gesture top-level Chrome menolak (NotAllowedError, akar v77)
+       — jangan mati diam-diam: minta aplikasi menampilkan manual. */
+    kirimKeAplikasi_({type: 'kasir-tampilkan-manual'});
+    return;
+  }
+  Promise.resolve(p.userChoice).then(function (h) {
+    /* accepted: appinstalled menyusul + tombol sudah hilang. dismissed:
+       tombol tetap hilang sampai event baru datang — jangan nagging. */
+    perbaruiTombolPasang_();
+  }).catch(function () {
+    perbaruiTombolPasang_();
+  });
+});
+</script>
 </body>
 </html>
